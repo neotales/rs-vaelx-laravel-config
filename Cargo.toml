@@ -1,0 +1,47 @@
+[package]
+name = "vaelx-laravel-config"
+description = "Layered neotales-config integration and hot reload for Laravel Rust"
+version = "0.0.0-alpha.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+authors = ["x0craft"]
+repository = "https://github.com/neotales/rs-vaelx-laravel-config"
+readme = "README.md"
+keywords = ["laravel", "config", "configuration", "reload", "toml"]
+categories = ["config", "web-programming"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[dependencies]
+laravel-rust = { version = "=0.2.0", default-features = false }
+neotales-config = { version = "0.0.0-alpha.0", features = ["args", "dotenv", "environment", "ini", "json", "toml", "yaml"] }
+neotales-config-keepass = { version = "0.0.0-alpha.0", optional = true }
+serde = { version = "1.0", features = ["derive"] }
+
+[features]
+default = ["reload"]
+reload = ["neotales-config/reload"]
+json5 = ["neotales-config/json5"]
+jsonc = ["neotales-config/jsonc"]
+keepass = ["dep:neotales-config-keepass"]
+
+[dev-dependencies]
+base64 = "0.22"
+tempfile = "3.24"
+tokio = { version = "1.47", features = ["macros", "rt-multi-thread"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[lints.rustdoc]
+broken_intra_doc_links = "warn"
+private_intra_doc_links = "warn"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
