@@ -6,7 +6,7 @@ Layered `neotales-config` integration, startup `Env` hydration, and hot reload f
 
 By [x0craft](https://github.com/x0craft).
 
-<!-- badges: crates.io, docs.rs, CI. Add once the first version is on crates.io. -->
+[![crates.io](https://img.shields.io/crates/v/vaelx-laravel-config.svg)](https://crates.io/crates/vaelx-laravel-config) [![docs.rs](https://docs.rs/vaelx-laravel-config/badge.svg)](https://docs.rs/vaelx-laravel-config) [![CI](https://github.com/neotales/rs-vaelx-laravel-config/actions/workflows/ci.yml/badge.svg)](https://github.com/neotales/rs-vaelx-laravel-config/actions/workflows/ci.yml)
 
 ## Install
 
