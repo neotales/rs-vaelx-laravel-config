@@ -1,0 +1,24 @@
+name: Setup VaelJS
+description: Install the pinned VaelJS runtime for repository scripts.
+
+runs:
+  using: composite
+  steps:
+    - name: Install VaelJS
+      shell: bash
+      run: |
+        set -euo pipefail
+        version="v0.0.0-alpha.13"
+        archive="vjs-${version}-linux-amd64.tar.gz"
+        url="https://github.com/neotales/vaeljs/releases/download/${version}/${archive}"
+        expected_sha256="087eb239de58be0d57aeb31c8fbf132c6f4ee3e35838501052a485b193c9d0df"
+        install_dir="${RUNNER_TEMP}/vjs/bin"
+        tarball="${RUNNER_TEMP}/${archive}"
+
+        curl -fsSL -o "${tarball}" "${url}"
+        echo "${expected_sha256}  ${tarball}" | sha256sum -c -
+        mkdir -p "${install_dir}"
+        tar -xzf "${tarball}" -C "${install_dir}" vjs
+        chmod +x "${install_dir}/vjs"
+        rm -f "${tarball}"
+        echo "${install_dir}" >> "${GITHUB_PATH}"

@@ -1,0 +1,35 @@
+#!/usr/bin/env vjs
+// Verify Cargo.toml declares the expected minimum supported Rust version via cargo metadata.
+
+import { execSync } from "vael:exec";
+import process from "node:process";
+
+interface CargoMetadataPackage {
+  rust_version?: string | null;
+}
+
+interface CargoMetadata {
+  packages?: CargoMetadataPackage[];
+}
+
+const expected = process.env.EXPECTED_MSRV ?? "1.100";
+const result = execSync(["cargo", "metadata", "--no-deps", "--format-version", "1"], {
+  stdout: "piped",
+  stderr: "piped",
+});
+
+if (!result.success) {
+  console.error("::error::cargo metadata failed");
+  process.exit(1);
+}
+
+const metadata = JSON.parse(result.text()) as CargoMetadata;
+const declared = metadata.packages?.[0]?.rust_version ?? "";
+
+console.log(`rust-version: ${declared || "<unset>"}`);
+if (declared !== expected) {
+  console.error(
+    `::error::Cargo.toml must declare rust-version = "${expected}", found ${declared || "<unset>"}.`,
+  );
+  process.exit(1);
+}
