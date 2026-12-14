@@ -10,14 +10,25 @@ Typical order:
 
 1. Packaged defaults or base TOML/JSON/YAML/INI files (`toml_file`, `json_file`, `yaml_file`, `ini_file`)
 2. `.env` document (`dotenv_file`) or secret stores (`keepass` feature)
-3. Process environment (`environment`, using `Environment::process()`)
+3. Process environment (`environment`, using `Environment::process().separator("_").case(Case::Lower)` to match nested lowercase keys)
 4. CLI overrides or in-memory maps (`arguments`, `memory`)
 
 ## Hydrating Laravel `Env` before boot
 
 Laravel Rust validates built-in config sections (`app`, `queue`, `cache`, `session`, `server`) from `laravel::config::Env`. `with_neotales_config` extracts values via `extract_env_vars` and overlays them using `with_envs` by default, preserving `#![forbid(unsafe_code)]`. Existing `.env` and process defaults remain for unmapped keys. Set `replace_env(true)` to replace that environment instead.
 
-Mapped config values override Laravel's existing environment. Layer `Environment::process()` last when process environment must win over config files.
+Mapped config values override Laravel's existing environment. Plain `Environment::process()` preserves case and uses `.` as its separator: `DATABASE_URL` remains a flat root key rather than overriding `database.url`. Add a final process layer with an explicit separator and lowercase conversion to override the same nested file keys:
+
+```rust,no_run
+use vaelx_laravel_config::neotales_config::{Case, Environment, TomlFile};
+use vaelx_laravel_config::LaravelConfigBridge;
+
+let bridge = LaravelConfigBridge::new()
+    .toml_file("base", TomlFile::new("config/app.toml"))
+    .environment("process", Environment::process().separator("_").case(Case::Lower));
+```
+
+This maps `DATABASE_URL` to `database.url`. Use `.separator("__").case(Case::Lower)` instead if your variable is `DATABASE__URL`. Alternatively, keep a final flat `.environment("process", Environment::process())` layer and add `.map_env("DATABASE_URL", "DATABASE_URL")` to override Laravel's startup `Env` explicitly; this does not change the nested `database.url` value.
 
 Built-in keys mapped automatically when present:
 

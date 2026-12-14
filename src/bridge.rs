@@ -284,8 +284,13 @@ impl fmt::Debug for BuiltReloadableLaravelConfig {
 /// automatically projected into Laravel's startup `Env` unless [`Self::auto_hydrate_env`] is disabled.
 /// Custom mappings can be added via [`Self::map_env`].
 ///
-/// Automatic hydration overlays Laravel's `Env` via `with_envs`. Layer
-/// `Environment::process()` last when process environment must win over config files.
+/// Automatic hydration overlays Laravel's `Env` via `with_envs`. Plain
+/// `Environment::process()` preserves case and uses `.` as its separator, so `DATABASE_URL`
+/// stays a flat root key rather than overriding `database.url`. To override nested file keys,
+/// add a final `Environment::process().separator("_").case(Case::Lower)` layer
+/// (`Case` is [`neotales_config::Case`]). Alternatively, add a final flat
+/// `Environment::process()` layer with `.map_env("DATABASE_URL", "DATABASE_URL")`
+/// to override Laravel's startup `Env` explicitly, leaving `database.url` unchanged.
 /// `Section<NeotalesConfig>` holds the startup snapshot, not live updates.
 /// With `reload`, `NeotalesConfigReload::snapshot()` reads the live snapshot;
 /// a pinned snapshot retains its original values.
@@ -400,6 +405,13 @@ impl LaravelConfigBridge {
     }
 
     /// Registers a process environment source.
+    ///
+    /// Plain [`Environment::process()`] preserves case and uses `.` as its separator:
+    /// `DATABASE_URL` stays a flat root key. To override nested `database.url`, register
+    /// `Environment::process().separator("_").case(Case::Lower)` last
+    /// (`Case` is [`neotales_config::Case`]). Alternatively, register a final flat process
+    /// layer and call `.map_env("DATABASE_URL", "DATABASE_URL")` to override only Laravel's
+    /// startup `Env`, not the nested config value.
     #[must_use]
     pub fn environment(mut self, name: impl Into<String>, environment: Environment) -> Self {
         self.builder = self.builder.environment(name, environment);
@@ -487,8 +499,13 @@ impl LaravelConfigBridge {
 /// or ASCII whitespace are skipped. Values containing NUL, CR, or LF are skipped.
 /// Non-scalar and unknown value variants are skipped.
 ///
-/// Automatic hydration overlays Laravel's `Env` via `with_envs`; layer `Environment::process()`
-/// last when process environment must win over config files. This projection is startup-only:
+/// Automatic hydration overlays Laravel's `Env` via `with_envs`. Plain `Environment::process()`
+/// preserves case and uses `.` as its separator, leaving `DATABASE_URL` as a flat root key.
+/// To override nested `database.url`, add a final
+/// `Environment::process().separator("_").case(Case::Lower)` layer
+/// (`Case` is [`neotales_config::Case`]). Alternatively, use a final flat process layer with
+/// `.map_env("DATABASE_URL", "DATABASE_URL")` to override only Laravel's startup `Env`.
+/// This projection is startup-only:
 /// `Section<NeotalesConfig>` remains the startup snapshot, while
 /// `NeotalesConfigReload::snapshot()` (with `reload`) reads live snapshots. Pinned snapshots
 /// retain their original values.

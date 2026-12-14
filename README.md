@@ -12,7 +12,7 @@ By [x0craft](https://github.com/x0craft).
 
 ```sh
 cargo add vaelx-laravel-config
-cargo add laravel-rust --no-default-features
+cargo add laravel-rust@0.2 --no-default-features
 ```
 
 Optional features:
@@ -56,7 +56,7 @@ let app = Application::configure()
 # }
 ```
 
-**Hydrate Laravel's startup `Env` safely.** Built-in keys and custom `map_env` bindings overlay Laravel's `Env` before boot without process-wide `setenv`. `database.url` maps to `DATABASE_URL`. Canonical keys beat fallback aliases; explicit mappings win last. Layer `Environment::process()` last when process environment must win over config files.
+**Hydrate Laravel's startup `Env` safely.** Built-in keys and custom `map_env` bindings overlay Laravel's `Env` before boot without process-wide `setenv`. `database.url` maps to `DATABASE_URL`. Canonical keys beat fallback aliases; explicit mappings win last. Plain `Environment::process()` preserves case and uses `.` as its separator: `DATABASE_URL` stays a flat root key, not an override of `database.url`. To override nested file keys, add a final `Environment::process().separator("_").case(Case::Lower)` layer (`Case` and `Environment` are re-exported by `vaelx_laravel_config::neotales_config`). Alternatively, use a final flat `Environment::process()` layer with `.map_env("DATABASE_URL", "DATABASE_URL")` to override Laravel's startup `Env` explicitly.
 
 **Inspect source provenance.** Call `cfg.origin("app.name")` inside handlers or CLI tools to see which layer supplied the active value, or read [the layering and reload guide](https://github.com/neotales/rs-vaelx-laravel-config/blob/dev/docs/layering-and-reload.md). Raw `cfg.value()` nodes print plaintext values with `Debug`; do not log secrets.
 
