@@ -35,15 +35,16 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  CARGO_BUILD_JOBS: "2"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 
 jobs:
-  # Runs on both triggers. On workflow_dispatch this job is the whole release:
-  # checks and a locked dry run, never a real publish.
-  check:
-    name: pre-publish checks
+  # Runs on both triggers. On workflow_dispatch the pre-publish check jobs are
+  # the whole release: checks and a locked dry run, never a real publish.
+  audit-and-package:
+    name: audit, gates, and package preflight
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,23 +52,49 @@ jobs:
 
       - uses: ./.github/actions/setup-rust
         with:
-          cache-key: release
+          cache-key: ci-linux
 
       - uses: ./.github/actions/setup-vjs
+
+      - uses: ./.github/actions/setup-audit-tools
+        with:
+          tools: both
 
       - name: Configure temporary directory
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
-      - name: Check all action pins and release gate fixtures
+      - name: Check all action pins, MSRV, and release gate fixtures
         run: |
           vjs .github/scripts/check-action-pins.vts
+          vjs .github/scripts/check-msrv.vts
           vjs .github/scripts/test-release-gates.vts
-
-      - name: Check the declared minimum Rust version
-        run: vjs .github/scripts/check-msrv.vts
 
       - name: Format
         run: cargo fmt --all -- --check
+
+      - name: Check advisories, licences, bans, and sources
+        run: cargo deny --locked check
+
+      - name: Check the lockfile against the advisory database
+        run: cargo audit --deny yanked
+
+      - name: Package without publishing
+        env:
+          CARGO_TERM_COLOR: never
+        run: cargo publish --dry-run --locked
+
+  check:
+    name: clippy, tests, and docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: ci-linux
 
       - name: Clippy
         run: cargo clippy --locked --all-targets --all-features --no-deps -- -D warnings
@@ -77,6 +104,16 @@ jobs:
 
       - name: Test (no default features)
         run: cargo test --locked --no-default-features --all-targets
+
+      - name: Test each optional feature without defaults
+        run: |
+          set -euo pipefail
+          for feature in keepass json5 jsonc; do
+            echo "::group::feature $feature"
+            cargo test --locked --no-default-features --features "$feature" --all-targets
+            cargo test --locked --no-default-features --features "$feature" --doc
+            echo "::endgroup::"
+          done
 
       - name: Test (all features)
         run: cargo test --locked --all-targets --all-features
@@ -94,23 +131,6 @@ jobs:
           cargo doc --locked --no-deps
           cargo doc --locked --all-features --no-deps
 
-      - name: Install cargo-deny 0.20.2
-        run: cargo install cargo-deny --version 0.20.2 --locked
-
-      - name: Check advisories, licences, bans, and sources
-        run: cargo deny --locked check
-
-      - name: Install cargo-audit 0.22.2
-        run: cargo install cargo-audit --version 0.22.2 --locked
-
-      - name: Check the lockfile against the advisory database
-        run: cargo audit
-
-      - name: Package without publishing
-        env:
-          CARGO_TERM_COLOR: never
-        run: cargo publish --dry-run --locked
-
   version:
     name: tag matches the crate version
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -126,7 +146,7 @@ jobs:
 
       - uses: ./.github/actions/setup-rust
         with:
-          cache-key: version
+          cache: "false"
 
       - uses: ./.github/actions/setup-vjs
 
@@ -160,7 +180,7 @@ jobs:
   publish:
     name: publish to crates.io
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [check, version]
+    needs: [version, audit-and-package, check]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # No GitHub environment, deliberately. The trusted publisher stored on
@@ -316,7 +336,7 @@ jobs:
           }
 
           set +e
-          output=$(CARGO_TERM_COLOR=never cargo publish --locked 2>&1)
+          output=$(CARGO_TERM_COLOR=never cargo publish --locked --no-verify 2>&1)
           status=$?
           set -e
           printf '%s\n' "$output"

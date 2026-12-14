@@ -30,7 +30,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  CARGO_BUILD_JOBS: "2"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 
 jobs:
   check:
@@ -43,10 +44,12 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/setup-rust
         with:
-          cache-key: ci
+          cache-key: ${{ matrix.os == 'ubuntu-latest' && 'ci-linux' || format('ci-{0}', matrix.os) }}
 
       - name: Format
         run: cargo fmt --all -- --check
@@ -97,6 +100,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Installs 1.100.0, the channel in rust-toolchain.toml and the minimum
       # supported version declared in Cargo.toml. Do not float to stable here:
