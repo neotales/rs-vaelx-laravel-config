@@ -27,22 +27,22 @@ const BUILTIN_ENV_MAPPINGS: &[(&[&str], &str)] = &[
     (&["app", "locale"], "APP_LOCALE"),
     (&["server", "host"], "SERVER_HOST"),
     (&["server", "port"], "SERVER_PORT"),
-    (&["cache", "default"], "CACHE_STORE"),
     (&["cache", "store"], "CACHE_STORE"),
+    (&["cache", "default"], "CACHE_STORE"),
     (&["session", "driver"], "SESSION_DRIVER"),
-    (&["queue", "default"], "QUEUE_CONNECTION"),
     (&["queue", "connection"], "QUEUE_CONNECTION"),
-    (&["database", "default"], "DB_CONNECTION"),
+    (&["queue", "default"], "QUEUE_CONNECTION"),
     (&["db", "connection"], "DB_CONNECTION"),
-    (&["database", "url"], "DB_URL"),
-    (&["db", "url"], "DB_URL"),
+    (&["database", "default"], "DB_CONNECTION"),
+    (&["db", "url"], "DATABASE_URL"),
+    (&["database", "url"], "DATABASE_URL"),
     (&["db", "host"], "DB_HOST"),
     (&["db", "port"], "DB_PORT"),
     (&["db", "database"], "DB_DATABASE"),
     (&["db", "username"], "DB_USERNAME"),
     (&["db", "password"], "DB_PASSWORD"),
-    (&["logging", "level"], "LOG_LEVEL"),
     (&["log", "level"], "LOG_LEVEL"),
+    (&["logging", "level"], "LOG_LEVEL"),
 ];
 
 /// Immutable configuration snapshot managed by [`neotales_config`].
@@ -132,6 +132,9 @@ impl NeotalesConfig {
     }
 
     /// Returns the raw [`Value`] node focused by this handle, if present.
+    ///
+    /// Unlike this wrapper, raw `neotales_config::Value` prints plaintext values with `Debug`.
+    /// Do not log it when configuration may contain secrets.
     #[must_use]
     pub fn value(&self) -> Option<&Value> {
         self.inner.value()
@@ -280,6 +283,12 @@ impl fmt::Debug for BuiltReloadableLaravelConfig {
 /// `app.name` (`APP_NAME`), `app.url` (`APP_URL`), or `queue.connection` (`QUEUE_CONNECTION`) are
 /// automatically projected into Laravel's startup `Env` unless [`Self::auto_hydrate_env`] is disabled.
 /// Custom mappings can be added via [`Self::map_env`].
+///
+/// Automatic hydration overlays Laravel's `Env` via `with_envs`. Layer
+/// `Environment::process()` last when process environment must win over config files.
+/// `Section<NeotalesConfig>` holds the startup snapshot, not live updates.
+/// With `reload`, `NeotalesConfigReload::snapshot()` reads the live snapshot;
+/// a pinned snapshot retains its original values.
 pub struct LaravelConfigBridge {
     builder: Builder,
     auto_hydrate_env: bool,
@@ -472,6 +481,17 @@ impl LaravelConfigBridge {
 }
 
 /// Extracts scalar string values from `cfg` for Laravel's startup `Env`.
+///
+/// Fallback aliases precede canonical keys, then explicit mappings. Each environment key appears
+/// once, at its last valid mapping's position. Empty keys or keys containing `=`, NUL, CR, LF,
+/// or ASCII whitespace are skipped. Values containing NUL, CR, or LF are skipped.
+/// Non-scalar and unknown value variants are skipped.
+///
+/// Automatic hydration overlays Laravel's `Env` via `with_envs`; layer `Environment::process()`
+/// last when process environment must win over config files. This projection is startup-only:
+/// `Section<NeotalesConfig>` remains the startup snapshot, while
+/// `NeotalesConfigReload::snapshot()` (with `reload`) reads live snapshots. Pinned snapshots
+/// retain their original values.
 #[must_use]
 pub fn extract_env_vars(
     cfg: &InnerConfig,
@@ -498,6 +518,17 @@ pub fn extract_env_vars(
         }
     }
 
+    vars.retain(|(key, value)| {
+        !key.is_empty()
+            && !key
+                .bytes()
+                .any(|b| matches!(b, b'=' | 0 | b' ' | b'\t'..=b'\r'))
+            && !value.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n'))
+    });
+    let mut seen = std::collections::HashSet::new();
+    vars.reverse();
+    vars.retain(|(key, _)| seen.insert(key.clone()));
+    vars.reverse();
     vars
 }
 
@@ -516,6 +547,133 @@ fn value_to_env_string(value: &Value) -> Option<String> {
         Value::Integer(i) => Some(i.to_string()),
         Value::Float(f) => Some(f.to_string()),
         Value::DateTime(dt) => Some(dt.to_string()),
-        Value::Null | Value::Array(_) | Value::Map(_) => None,
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Public, pure projection contract: no Laravel application fixture is needed.
+    #[test]
+    fn env_projection_prefers_canonical_keys_then_explicit_mappings() {
+        let cfg = Builder::new()
+            .memory(
+                "test",
+                Value::map([
+                    (
+                        "cache",
+                        Value::map([("store", "alias"), ("default", "canonical")]),
+                    ),
+                    (
+                        "queue",
+                        Value::map([("connection", "alias"), ("default", "canonical")]),
+                    ),
+                    (
+                        "db",
+                        Value::map([("connection", "alias"), ("url", "alias-url")]),
+                    ),
+                    (
+                        "database",
+                        Value::map([("default", "canonical"), ("url", "canonical-url")]),
+                    ),
+                    ("log", Value::map([("level", "alias")])),
+                    ("logging", Value::map([("level", "canonical")])),
+                    ("custom", Value::from("explicit")),
+                ]),
+            )
+            .build()
+            .expect("config");
+        let canonical = extract_env_vars(&cfg, true, &[]);
+        assert_eq!(
+            canonical,
+            [
+                ("CACHE_STORE", "canonical"),
+                ("QUEUE_CONNECTION", "canonical"),
+                ("DB_CONNECTION", "canonical"),
+                ("DATABASE_URL", "canonical-url"),
+                ("LOG_LEVEL", "canonical"),
+            ]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        );
+        let mappings = vec![
+            ("custom".into(), "DATABASE_URL".into()),
+            ("custom".into(), "CACHE_STORE".into()),
+        ];
+        let explicit = extract_env_vars(&cfg, true, &mappings);
+        assert_eq!(explicit.len(), 5);
+        assert_eq!(
+            &explicit[3..],
+            &[
+                ("DATABASE_URL".into(), "explicit".into()),
+                ("CACHE_STORE".into(), "explicit".into()),
+            ]
+        );
+
+        let aliases = Builder::new()
+            .memory(
+                "aliases",
+                Value::map([("db", Value::map([("url", "fallback-url")]))]),
+            )
+            .build()
+            .expect("aliases");
+        assert_eq!(
+            extract_env_vars(&aliases, true, &[]),
+            [("DATABASE_URL".into(), "fallback-url".into())]
+        );
+    }
+
+    // Public, pure projection contract, including malformed input at the Env boundary.
+    #[test]
+    fn env_projection_skips_invalid_keys_values_and_non_scalars() {
+        let cfg = Builder::new()
+            .memory(
+                "test",
+                Value::map([
+                    ("safe", Value::from("valid")),
+                    ("nul", Value::from("bad\0value")),
+                    ("cr", Value::from("bad\rvalue")),
+                    ("lf", Value::from("bad\nINJECTED=value")),
+                    ("empty", Value::from("")),
+                    ("array", Value::Array(vec![])),
+                    ("map", Value::map([("nested", "value")])),
+                    ("null", Value::Null),
+                    ("app", Value::map([("name", "bad\nname")])),
+                ]),
+            )
+            .build()
+            .expect("config");
+        let mut mappings: Vec<_> = [
+            "",
+            "BAD=KEY",
+            "BAD\0KEY",
+            "BAD\rKEY",
+            "BAD\nKEY",
+            "BAD KEY",
+            "BAD\tKEY",
+            "BAD\u{000b}KEY",
+            "BAD\u{000c}KEY",
+        ]
+        .into_iter()
+        .map(|key| ("safe".into(), key.into()))
+        .collect();
+        for path in ["nul", "cr", "lf", "array", "map", "null"] {
+            mappings.push((path.into(), "INVALID".into()));
+        }
+        mappings.extend([
+            ("safe".into(), "VALID".into()),
+            // An invalid later mapping must not discard a valid earlier one.
+            ("lf".into(), "VALID".into()),
+            ("empty".into(), "EMPTY".into()),
+        ]);
+        assert_eq!(
+            extract_env_vars(&cfg, true, &mappings),
+            [
+                ("VALID".into(), "valid".into()),
+                ("EMPTY".into(), String::new()),
+            ]
+        );
+        assert_eq!(extract_env_vars(&cfg, false, &[]), []);
     }
 }

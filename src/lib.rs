@@ -14,7 +14,7 @@
 //! - Query per-key provenance via [`NeotalesConfig::origin`].
 //! - Extract immutable snapshots via `laravel::config::Section<NeotalesConfig>` or
 //!   `laravel::container::Inject<NeotalesConfig>`.
-//! - Enable atomic hot reloads via [`NeotalesConfigReload`] under the default `reload` feature.
+//! - Enable atomic hot reloads via `NeotalesConfigReload` under the default `reload` feature.
 
 pub mod bridge;
 pub mod provider;

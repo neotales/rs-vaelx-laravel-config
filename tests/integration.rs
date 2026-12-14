@@ -7,10 +7,9 @@ use laravel::container::Inject;
 use laravel::http::StatusCode;
 use laravel::testing::prelude::*;
 use neotales_config::{JsonFile, TomlFile, Value};
-use vaelx_laravel_config::{
-    LaravelConfigBridge, NeotalesConfig, NeotalesConfigExt as _, NeotalesConfigReload,
-    RefreshOutcome,
-};
+use vaelx_laravel_config::{LaravelConfigBridge, NeotalesConfig, NeotalesConfigExt as _};
+#[cfg(feature = "reload")]
+use vaelx_laravel_config::{NeotalesConfigReload, RefreshOutcome};
 
 fn test_app_key() -> String {
     format!(
@@ -99,6 +98,80 @@ beta = false
     );
 }
 
+#[tokio::test]
+async fn later_config_section_replacement_is_also_injected() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bridge = LaravelConfigBridge::new().memory("initial", Value::map([("name", "initial")]));
+    let replacement = NeotalesConfig::new(
+        neotales_config::Builder::new()
+            .memory("replacement", Value::map([("name", "replacement")]))
+            .build()
+            .expect("replacement"),
+    );
+    let app = Application::configure()
+        .for_testing(dir.path())
+        .with_env("APP_KEY", test_app_key())
+        .with_neotales_config(bridge)
+        .expect("bridge")
+        .with_config(move |config, _| {
+            config.set(replacement);
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.get("/config", |section: Section<NeotalesConfig>, injected: Inject<NeotalesConfig>| async move {
+                    format!("{}|{}", section.get::<String>("name").expect("section"),
+                        injected.get::<String>("name").expect("injected"))
+                });
+            });
+        })
+        .create();
+    let res = app.get("/config").await;
+    res.assert_status(StatusCode::OK);
+    assert_eq!(res.text(), "replacement|replacement");
+}
+
+#[cfg(feature = "reload")]
+#[tokio::test]
+async fn later_reload_section_replacement_is_also_injected() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let replacement = NeotalesConfigReload::new(
+        neotales_config::Builder::new()
+            .memory("replacement", Value::map([("name", "replacement")]))
+            .build_reloadable()
+            .expect("replacement"),
+    );
+    let app = Application::configure()
+        .for_testing(dir.path())
+        .with_env("APP_KEY", test_app_key())
+        .with_reloadable_neotales_config(
+            LaravelConfigBridge::new().memory("initial", Value::map([("name", "initial")])),
+        )
+        .expect("bridge")
+        .with_config(move |config, _| {
+            config.set(replacement);
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.get(
+                    "/config",
+                    |section: Section<NeotalesConfigReload>,
+                     injected: Inject<NeotalesConfigReload>| async move {
+                        format!(
+                            "{}|{}",
+                            section.snapshot().get::<String>("name").expect("section"),
+                            injected.snapshot().get::<String>("name").expect("injected")
+                        )
+                    },
+                );
+            });
+        })
+        .create();
+    let res = app.get("/config").await;
+    res.assert_status(StatusCode::OK);
+    assert_eq!(res.text(), "replacement|replacement");
+}
+
+#[cfg(feature = "reload")]
 fn build_reloadable_test_app(
     dir: &std::path::Path,
     toml_path: &std::path::Path,
@@ -133,6 +206,7 @@ fn build_reloadable_test_app(
                             RefreshOutcome::Reloaded => "reloaded",
                             RefreshOutcome::Unchanged => "unchanged",
                             RefreshOutcome::Failed(_) => "failed",
+                            _ => "unknown",
                         }
                     },
                 );
@@ -152,6 +226,7 @@ fn build_reloadable_test_app(
 }
 
 #[tokio::test]
+#[cfg(feature = "reload")]
 async fn reloadable_config_refreshes_atomic_snapshots_on_file_update() {
     let dir = tempfile::tempdir().expect("tempdir");
     let toml_path = dir.path().join("dynamic.toml");

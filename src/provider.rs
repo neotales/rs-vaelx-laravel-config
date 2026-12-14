@@ -8,7 +8,7 @@ use crate::bridge::{BuiltLaravelConfig, LaravelConfigBridge, NeotalesConfig};
 #[cfg(feature = "reload")]
 use crate::bridge::{BuiltReloadableLaravelConfig, NeotalesConfigReload};
 
-/// Registers [`NeotalesConfig`] (and optional [`NeotalesConfigReload`]) with Laravel Rust.
+/// Registers [`NeotalesConfig`] (and optional `NeotalesConfigReload`) with Laravel Rust.
 #[derive(Clone, Debug)]
 pub struct NeotalesConfigServiceProvider {
     config: NeotalesConfig,
@@ -28,6 +28,12 @@ impl NeotalesConfigServiceProvider {
     }
 
     /// Creates a provider serving both a [`NeotalesConfigReload`] holder and its initial snapshot.
+    ///
+    /// `Section<NeotalesConfig>` and `Inject<NeotalesConfig>` hold the startup snapshot.
+    /// [`NeotalesConfigReload::snapshot()`] reads live reloaded snapshots; a pinned snapshot
+    /// retains its initial values. Refresh does not rehydrate Laravel's startup `Env`.
+    /// With a bridge, automatic hydration overlays `Env` via `with_envs`, so layer
+    /// `Environment::process()` last when process environment must win over config files.
     #[cfg(feature = "reload")]
     #[must_use]
     pub fn reloadable(reload: NeotalesConfigReload) -> Self {
@@ -49,10 +55,20 @@ impl ServiceProvider for NeotalesConfigServiceProvider {
     }
 
     fn register(&self, app: &mut Registrar) {
-        app.instance(self.config.clone());
+        let config = app
+            .config()
+            .get::<NeotalesConfig>()
+            .cloned()
+            .unwrap_or_else(|| self.config.clone());
+        app.instance(config);
         #[cfg(feature = "reload")]
-        if let Some(reload) = &self.reload {
-            app.instance(reload.clone());
+        if let Some(reload) = app
+            .config()
+            .get::<NeotalesConfigReload>()
+            .cloned()
+            .or_else(|| self.reload.clone())
+        {
+            app.instance(reload);
         }
     }
 }

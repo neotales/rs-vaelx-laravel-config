@@ -29,7 +29,7 @@ Optional features:
 ```rust,no_run
 use laravel::Application;
 use laravel::container::Inject;
-use neotales_config::{TomlFile, Value};
+use vaelx_laravel_config::neotales_config::{TomlFile, Value};
 use vaelx_laravel_config::{LaravelConfigBridge, NeotalesConfig, NeotalesConfigExt as _};
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -56,12 +56,12 @@ let app = Application::configure()
 # }
 ```
 
-**Hydrate Laravel's startup `Env` safely.** Built-in keys (`app.name`, `app.url`, `cache.store`, `queue.connection`, `session.driver`) and custom `map_env` bindings populate Laravel's `Env` snapshot before boot without calling `unsafe` `setenv`.
+**Hydrate Laravel's startup `Env` safely.** Built-in keys and custom `map_env` bindings overlay Laravel's `Env` before boot without process-wide `setenv`. `database.url` maps to `DATABASE_URL`. Canonical keys beat fallback aliases; explicit mappings win last. Layer `Environment::process()` last when process environment must win over config files.
 
-**Inspect source provenance.** Call `cfg.origin("app.name")` inside handlers or CLI tools to see which layer supplied the active value, or read [the layering and reload guide](docs/layering-and-reload.md).
+**Inspect source provenance.** Call `cfg.origin("app.name")` inside handlers or CLI tools to see which layer supplied the active value, or read [the layering and reload guide](https://github.com/neotales/rs-vaelx-laravel-config/blob/dev/docs/layering-and-reload.md). Raw `cfg.value()` nodes print plaintext values with `Debug`; do not log secrets.
 
-**Reload config atomically.** Enable `reload` (on by default) and register `with_reloadable_neotales_config` to resolve `NeotalesConfigReload` from Laravel's container and publish validated config snapshots across running tasks.
+**Reload config atomically.** Register `with_reloadable_neotales_config` with the default `reload` feature. `Section<NeotalesConfig>` keeps the startup snapshot; `NeotalesConfigReload::snapshot()` reads live updates. Pinned snapshots keep their original values. Reload does not update Laravel's startup `Env`.
 
 ## Licence
 
-[MIT](LICENSE.md)
+[MIT](https://github.com/neotales/rs-vaelx-laravel-config/blob/dev/LICENSE.md)
