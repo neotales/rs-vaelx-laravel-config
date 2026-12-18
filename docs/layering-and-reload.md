@@ -37,7 +37,7 @@ Built-in keys mapped automatically when present:
 - `cache.store` / `cache.default` -> `CACHE_STORE`
 - `queue.connection` / `queue.default` -> `QUEUE_CONNECTION`
 - `session.driver` -> `SESSION_DRIVER`
-- `db.url` / `database.url` -> `DATABASE_URL`, which Laravel Rust 0.2 reads
+- `db.url` / `database.url` -> `DATABASE_URL`, which Laravel Rust 0.4 reads
 - `db.connection` / `database.default` -> `DB_CONNECTION`
 - `log.level` / `logging.level` -> `LOG_LEVEL`
 

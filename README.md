@@ -12,7 +12,7 @@ By [x0craft](https://github.com/x0craft).
 
 ```sh
 cargo add vaelx-laravel-config
-cargo add laravel-rust@0.2 --no-default-features
+cargo add laravel-rust@0.4 --no-default-features
 ```
 
 Optional features:
